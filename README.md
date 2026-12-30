@@ -17,7 +17,7 @@
 
 ## 一键安装（推荐）
 
-支持 **x86_64 (`amd64`) / ARM64 (`arm64`)**、运行 `systemd` 的 64 位 Linux（Debian / Ubuntu 等），自动识别架构、下载 Release 静态二进制并校验 `SHA256SUMS.txt`。升级时自动保留 `/opt/edgepanel/data` 全部数据。
+支持 **amd64 / arm64 / armv7 / armv6 / 386 / riscv64 / loong64 / ppc64le**、运行 `systemd` 的 Linux（Debian / Ubuntu 等），自动识别架构、下载 Release 静态二进制并校验 `SHA256SUMS.txt`。升级时自动保留 `/opt/edgepanel/data` 全部数据。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/DanKE123abc/edgepanel/master/install.sh | bash -s -- --lan

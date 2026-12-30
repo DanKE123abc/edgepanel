@@ -113,8 +113,26 @@ check_system() {
         aarch64|arm64)
             ARCH="arm64"
             ;;
+        armv7l|armv7)
+            ARCH="armv7"
+            ;;
+        armv6l|armv6)
+            ARCH="armv6"
+            ;;
+        i386|i486|i586|i686|x86)
+            ARCH="386"
+            ;;
+        riscv64)
+            ARCH="riscv64"
+            ;;
+        loongarch64)
+            ARCH="loong64"
+            ;;
+        ppc64le|powerpc64le)
+            ARCH="ppc64le"
+            ;;
         *)
-            err "暂不支持的架构: ${machine}（仅支持 x86_64 / aarch64）"
+            err "暂不支持的架构: ${machine}（支持: x86_64/amd64、aarch64/arm64、armv7、armv6、i686/386、riscv64、loongarch64、ppc64le）"
             ;;
     esac
 }

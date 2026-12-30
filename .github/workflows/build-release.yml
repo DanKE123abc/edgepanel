@@ -73,6 +73,18 @@ jobs:
             arch: amd64
           - target: aarch64-unknown-linux-musl
             arch: arm64
+          - target: armv7-unknown-linux-musleabihf
+            arch: armv7
+          - target: arm-unknown-linux-musleabihf
+            arch: armv6
+          - target: i686-unknown-linux-musl
+            arch: '386'
+          - target: riscv64gc-unknown-linux-musl
+            arch: riscv64
+          - target: loongarch64-unknown-linux-musl
+            arch: loong64
+          - target: powerpc64le-unknown-linux-musl
+            arch: ppc64le
     steps:
       - uses: actions/checkout@v4
 
