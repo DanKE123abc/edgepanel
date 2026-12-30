@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/DanKE123abc/edgepanel/master/instal
 -y, --yes              # 跳过确认提示
 --lan                  # 开启局域网/公网监听（0.0.0.0:<port>）并自动放行 ufw/firewalld
 --port <端口>          # 自定义端口（默认 18888）
---version <标签>       # 安装指定 Release，如 v0.5.0（默认 latest）
+--version <标签>       # 安装指定 Release，如 v0.5.3（默认 latest）
 --public-host <IP>     # 指定外网面板地址中显示的主机或 IP
 --no-firewall          # 不自动修改防火墙规则
 ```
@@ -39,8 +39,8 @@ curl -fsSL https://raw.githubusercontent.com/DanKE123abc/edgepanel/master/instal
 **卸载：**
 
 ```sh
-bash /opt/edgepanel/deploy/uninstall.sh          # 保留数据目录
-bash /opt/edgepanel/deploy/uninstall.sh --purge  # 彻底删除程序、配置与数据
+sudo bash /opt/edgepanel/deploy/uninstall.sh          # 保留数据目录
+sudo bash /opt/edgepanel/deploy/uninstall.sh --purge  # 彻底删除程序、配置与数据
 ```
 
 ## CLI 命令行工具
@@ -51,11 +51,11 @@ bash /opt/edgepanel/deploy/uninstall.sh --purge  # 彻底删除程序、配置�
 edgepanel                      # 在终端中默认进入交互式管理菜单
 edgepanel menu                 # 交互式管理菜单
 edgepanel info                 # 查看访问地址、管理员用户名与安全入口
-edgepanel status               # 查看服务状态、监听端口与 RSS 内存
+edgepanel status               # 查看服务状态、监听地址与 RSS 内存
 edgepanel start|stop|restart   # 启停/重启面板服务
 edgepanel logs [-n 行数]       # 查看最近日志（默认 40 行）
 edgepanel username [新用户名]  # 查看或修改管理员用户名
-edgepanel passwd [--random]    # 重置管理员密码（交互输入或随机生成）
+edgepanel passwd [新密码|--random]    # 重置管理员密码（交互输入或随机生成）
 edgepanel entry [路径|on|off|random]  # 管理安全入口路径
 edgepanel port [端口号]        # 查看或修改监听端口
 edgepanel lan <on|off|status>  # 开关/查看局域网监听
@@ -74,7 +74,7 @@ edgepanel backup               # 立即执行一次数据库备份
 │   ├── store/   # SQLite（panel.db / system.db）
 │   ├── sys/     # /proc 指标、portable-pty、systemctl/journalctl、crontab、防火墙、apt
 │   ├── fs/      # 文件管理、原子写入、GBK/BIG5/UTF-8 编码、流式上传下载、回收站、压缩解压
-│   └── server/  # Axum REST /api/v1/*、多路复用 /ws、安全路径前缀中间件、预压缩资源托管
+│   └── server/  # Axum REST /api/v1/*、多路复用 /ws、内置 CLI（自动 sudo）、安全路径前缀与预压缩资源托管
 ├── ui/          # 统一 TypeScript SPA（esbuild + Monaco + xterm.js 6.0 + SVG 图表 + .br/.gz 预压缩）
 └── deploy/      # systemd 服务单元、备份、本地安装/卸载与 SSH 隧道脚本
 ```
@@ -83,7 +83,7 @@ edgepanel backup               # 立即执行一次数据库备份
 
 运行时依赖 Linux、`systemd` 与 `/proc`；软件管理使用 Debian/Ubuntu 的 `apt`，防火墙识别 `ufw` / `nftables`。构建前准备 Rust 工具链与 Node.js。
 
-推送 `v*` 标签（例如 `git tag v0.5.0 && git push origin v0.5.0`）会触发 [.github/workflows/build-release.yml](.github/workflows/build-release.yml)，自动完成前端构建、单元测试、双架构（`amd64` / `arm64`）musl 静态编译、打包、`SHA256SUMS.txt` 生成并发布 GitHub Release。
+推送 `v*` 标签（例如 `git tag v0.5.3 && git push origin v0.5.3`）会触发 [.github/workflows/build-release.yml](.github/workflows/build-release.yml)，自动完成前端构建、单元测试、8 架构（`amd64` / `arm64` / `armv7` / `armv6` / `386` / `riscv64` / `loong64` / `ppc64le`）musl 静态编译、打包、`SHA256SUMS.txt` 生成并发布 GitHub Release。
 
 ```sh
 # 1. 构建并预压缩前端
@@ -92,7 +92,7 @@ cd ui && npm install && npm run build && cd ..
 # 2. 运行 Rust 单元测试
 cargo test --workspace
 
-# 3a. 在目标机器上本机编译（自动匹配 x86_64 / ARM64）
+# 3a. 在目标机器上本机编译（自动匹配本机架构）
 cargo build --release -p edgepanel
 
 # 3b. 可选：交叉编译静态二进制（示例：x86 主机编译 ARM64，推荐 WSL + cargo-zigbuild）
@@ -109,8 +109,8 @@ cargo zigbuild --release --target x86_64-unknown-linux-musl -p edgepanel
 将目标架构的 `edgepanel` 二进制放到 `/opt/edgepanel/edgepanel`，并将 `ui/dist/` 内容放到 `/opt/edgepanel/ui/`，然后在仓库检出的机器上以 root 执行：
 
 ```sh
-bash deploy/install.sh          # 仅监听 127.0.0.1:18888，可配合 SSH 隧道访问
-bash deploy/install.sh --lan    # 额外监听 0.0.0.0:18888，供局域网访问
+sudo bash deploy/install.sh          # 仅监听 127.0.0.1:18888，可配合 SSH 隧道访问
+sudo bash deploy/install.sh --lan    # 直接监听 0.0.0.0:18888，供局域网/公网访问
 ```
 
 数据目录位于 `/opt/edgepanel/data/`（含 `panel.db` 与 `system.db`）。监听地址可通过 `EDGEPANEL_BIND` 修改，数据、站点、日志等目录可通过服务单元中的 `EDGEPANEL_*_DIR` 环境变量调整，具体见部署说明。

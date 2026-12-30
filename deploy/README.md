@@ -1,6 +1,6 @@
 # edgepanel 部署说明
 
-适用于 **x86_64 / ARM64 Linux**、`systemd` 与 Debian/Ubuntu 软件源环境。目录、监听地址与 SSH 目标均不含设备专用配置。
+适用于 **amd64 / arm64 / armv7 / armv6 / 386 / riscv64 / loong64 / ppc64le Linux**、`systemd` 与 Debian/Ubuntu 软件源环境。目录、监听地址与 SSH 目标均不含设备专用配置。
 
 ## 目录布局
 
@@ -20,12 +20,12 @@
 ## 安装、卸载与日常维护
 
 ```sh
-bash deploy/install.sh            # 仅本机 127.0.0.1:18888（可配合 SSH 隧道或 Panel.ps1 -Target <ssh-host> 访问）
-bash deploy/install.sh --lan      # 同时开启 0.0.0.0:18888 局域网监听
-bash deploy/uninstall.sh          # 卸载程序与服务（保留数据目录）
-bash deploy/uninstall.sh --purge  # 彻底删除程序、服务与全部数据
-edgepanel menu                    # 打开 CLI 交互式管理菜单
-edgepanel help                    # 查看全部 CLI 子命令
+sudo bash deploy/install.sh            # 仅监听 127.0.0.1:18888（可配合 SSH 隧道或 Panel.ps1 -Target <ssh-host> 访问）
+sudo bash deploy/install.sh --lan      # 直接监听 0.0.0.0:18888（局域网/公网可访问）
+sudo bash deploy/uninstall.sh          # 卸载程序与服务（保留数据目录）
+sudo bash deploy/uninstall.sh --purge  # 彻底删除程序、服务与全部数据
+edgepanel                              # 打开 CLI 交互式管理菜单（自动 sudo）
+edgepanel help                         # 查看全部 CLI 子命令
 systemctl status edgepanel edgepanel-backup.timer
 journalctl -u edgepanel -n 40
 ```
