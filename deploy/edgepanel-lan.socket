@@ -1,8 +1,0 @@
-[Unit]
-Description=edgepanel LAN listener
-
-[Socket]
-ListenStream=0.0.0.0:18888
-
-[Install]
-WantedBy=sockets.target

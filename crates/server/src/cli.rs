@@ -90,13 +90,15 @@ fn find_admin_user(store: &Store) -> anyhow::Result<edgepanel_store::User> {
     anyhow::bail!("未找到管理员用户（id=1），请先启动一次面板完成初始化");
 }
 
-fn detect_port() -> u16 {
+fn detect_bind() -> (String, u16) {
     if let Ok(bind) = std::env::var("EDGEPANEL_BIND")
-        && let Some(port) = bind.rsplit(':').next().and_then(|s| s.parse::<u16>().ok())
+        && let Some((host, port_str)) = bind.rsplit_once(':')
+        && let Ok(port) = port_str.parse::<u16>()
     {
-        return port;
+        return (host.trim().to_string(), port);
     }
     for path in [
+        "/etc/systemd/system/edgepanel.service.d/bind.conf",
         "/etc/systemd/system/edgepanel.service.d/port.conf",
         "/etc/systemd/system/edgepanel.service",
     ] {
@@ -104,14 +106,42 @@ fn detect_port() -> u16 {
             for line in text.lines() {
                 if let Some(idx) = line.find("EDGEPANEL_BIND=") {
                     let val = line[idx + "EDGEPANEL_BIND=".len()..].trim();
-                    if let Some(port) = val.rsplit(':').next().and_then(|s| s.parse::<u16>().ok()) {
-                        return port;
+                    if let Some((host, port_str)) = val.rsplit_once(':')
+                        && let Ok(port) = port_str.parse::<u16>()
+                    {
+                        return (host.trim().to_string(), port);
                     }
                 }
             }
         }
     }
-    18888
+    ("127.0.0.1".to_string(), 18888)
+}
+
+fn is_lan_bind(host: &str) -> bool {
+    host == "0.0.0.0" || host == "::" || host == "[::]"
+}
+
+fn write_bind(host: &str, port: u16) -> anyhow::Result<()> {
+    let svc_dir = Path::new("/etc/systemd/system/edgepanel.service.d");
+    std::fs::create_dir_all(svc_dir)?;
+    let _ = std::fs::remove_file(svc_dir.join("port.conf"));
+    std::fs::write(
+        svc_dir.join("bind.conf"),
+        format!("[Service]\nEnvironment=EDGEPANEL_BIND={host}:{port}\n"),
+    )?;
+
+    // Disable legacy socket proxy units if present to avoid EADDRINUSE conflicts
+    for legacy in ["edgepanel-lan.socket", "edgepanel-lan.service"] {
+        let _ = Command::new("systemctl")
+            .args(["disable", "--now", legacy])
+            .status();
+        let _ = std::fs::remove_file(format!("/etc/systemd/system/{legacy}"));
+    }
+
+    run_systemctl(&["daemon-reload"])?;
+    run_systemctl(&["restart", "edgepanel.service"])?;
+    Ok(())
 }
 
 fn detect_lan_ip() -> String {
@@ -156,18 +186,21 @@ fn service_active(unit: &str) -> bool {
 }
 
 fn cmd_status() -> anyhow::Result<()> {
-    let port = detect_port();
+    let (host, port) = detect_bind();
     println!("edgepanel {VERSION}");
-    println!("监听端口: {port}");
+    println!("监听地址: {host}:{port}");
 
     for (label, unit) in [
         ("主服务", "edgepanel.service"),
-        ("局域网入口", "edgepanel-lan.socket"),
         ("自动备份定时器", "edgepanel-backup.timer"),
     ] {
         let state = systemctl_output(&["is-active", unit]).unwrap_or_else(|| "unknown".into());
         println!("  {label} ({unit}): {state}");
     }
+    println!(
+        "  局域网/公网监听: {}",
+        if is_lan_bind(&host) { "已开启" } else { "已关闭（仅本机）" }
+    );
 
     if let Some(pid) = systemctl_output(&["show", "-p", "MainPID", "--value", "edgepanel.service"])
         && pid != "0"
@@ -213,7 +246,7 @@ fn cmd_logs(args: &[String]) -> anyhow::Result<()> {
 fn cmd_info() -> anyhow::Result<()> {
     let (config, store) = open_store()?;
     let user = find_admin_user(&store)?;
-    let port = detect_port();
+    let (host, port) = detect_bind();
     let prefix = store.safe_prefix();
     let enabled = store
         .get_option_json("force_safe_path")
@@ -221,7 +254,7 @@ fn cmd_info() -> anyhow::Result<()> {
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
     let lan_ip = detect_lan_ip();
-    let lan_on = service_active("edgepanel-lan.socket");
+    let lan_on = is_lan_bind(&host);
 
     println!("========================================");
     println!("  edgepanel {VERSION}");
@@ -376,20 +409,10 @@ fn cmd_entry(arg: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn find_socket_proxyd() -> &'static str {
-    if Path::new("/lib/systemd/systemd-socket-proxyd").exists() {
-        "/lib/systemd/systemd-socket-proxyd"
-    } else if Path::new("/usr/lib/systemd/systemd-socket-proxyd").exists() {
-        "/usr/lib/systemd/systemd-socket-proxyd"
-    } else {
-        "/lib/systemd/systemd-socket-proxyd"
-    }
-}
-
 fn cmd_port(arg: Option<&str>) -> anyhow::Result<()> {
-    let current = detect_port();
+    let (host, current) = detect_bind();
     let Some(raw) = arg else {
-        println!("当前监听端口: {current}");
+        println!("当前监听地址: {host}:{current}");
         return Ok(());
     };
 
@@ -399,75 +422,28 @@ fn cmd_port(arg: Option<&str>) -> anyhow::Result<()> {
         .filter(|p| *p >= 1)
         .ok_or_else(|| anyhow::anyhow!("无效端口号: {raw}（应为 1-65535）"))?;
 
-    let svc_dir = Path::new("/etc/systemd/system/edgepanel.service.d");
-    let sock_dir = Path::new("/etc/systemd/system/edgepanel-lan.socket.d");
-    let proxy_dir = Path::new("/etc/systemd/system/edgepanel-lan.service.d");
+    write_bind(&host, port)?;
 
-    let proxyd = find_socket_proxyd();
-    if port == 18888 {
-        let _ = std::fs::remove_file(svc_dir.join("port.conf"));
-        let _ = std::fs::remove_file(sock_dir.join("port.conf"));
-        if proxyd == "/lib/systemd/systemd-socket-proxyd" {
-            let _ = std::fs::remove_file(proxy_dir.join("port.conf"));
-        } else {
-            std::fs::create_dir_all(proxy_dir)?;
-            std::fs::write(
-                proxy_dir.join("port.conf"),
-                format!("[Service]\nExecStart=\nExecStart={proxyd} 127.0.0.1:{port}\n"),
-            )?;
-        }
-    } else {
-        std::fs::create_dir_all(svc_dir)?;
-        std::fs::create_dir_all(sock_dir)?;
-        std::fs::create_dir_all(proxy_dir)?;
-        std::fs::write(
-            svc_dir.join("port.conf"),
-            format!("[Service]\nEnvironment=EDGEPANEL_BIND=127.0.0.1:{port}\n"),
-        )?;
-        std::fs::write(
-            sock_dir.join("port.conf"),
-            format!("[Socket]\nListenStream=\nListenStream=0.0.0.0:{port}\n"),
-        )?;
-        std::fs::write(
-            proxy_dir.join("port.conf"),
-            format!("[Service]\nExecStart=\nExecStart={proxyd} 127.0.0.1:{port}\n"),
-        )?;
-    }
-
-    run_systemctl(&["daemon-reload"])?;
-    run_systemctl(&["restart", "edgepanel.service"])?;
-    if service_active("edgepanel-lan.socket") {
-        let _ = Command::new("systemctl")
-            .args(["stop", "edgepanel-lan.service"])
-            .status();
-        run_systemctl(&["restart", "edgepanel-lan.socket"])?;
-    }
-
-    println!("监听端口已修改为: {port}");
+    println!("监听地址已修改为: {host}:{port}");
     println!("提示: 如启用了防火墙或云服务器安全组，请同步放行 TCP 端口 {port}");
     Ok(())
 }
 
 fn cmd_lan(arg: Option<&str>) -> anyhow::Result<()> {
+    let (host, port) = detect_bind();
     match arg.unwrap_or("status") {
         "on" | "enable" => {
-            run_systemctl(&["enable", "--now", "edgepanel-lan.socket"])?;
-            let port = detect_port();
+            write_bind("0.0.0.0", port)?;
             let ip = detect_lan_ip();
-            println!("局域网监听已开启: http://{ip}:{port}");
+            println!("局域网/公网监听已开启: http://{ip}:{port}");
         }
         "off" | "disable" => {
-            run_systemctl(&["disable", "--now", "edgepanel-lan.socket"])?;
-            let _ = Command::new("systemctl")
-                .args(["stop", "edgepanel-lan.service"])
-                .status();
-            println!("局域网监听已关闭（仅保留 127.0.0.1 本机访问）");
+            write_bind("127.0.0.1", port)?;
+            println!("局域网/公网监听已关闭（仅保留 127.0.0.1:{port} 本机访问）");
         }
         "status" => {
-            let state = systemctl_output(&["is-active", "edgepanel-lan.socket"])
-                .unwrap_or_else(|| "unknown".into());
-            let port = detect_port();
-            println!("局域网监听 (edgepanel-lan.socket): {state} (端口 {port})");
+            let state = if is_lan_bind(&host) { "已开启" } else { "已关闭" };
+            println!("局域网/公网监听: {state} ({host}:{port})");
         }
         other => anyhow::bail!("未知参数: {other}（支持 on / off / status）"),
     }
@@ -511,7 +487,7 @@ fn cmd_menu() -> anyhow::Result<()> {
                 if p.is_empty() { Ok(()) } else { cmd_port(Some(&p)) }
             }
             "5" => {
-                let act = if service_active("edgepanel-lan.socket") {
+                let act = if is_lan_bind(&detect_bind().0) {
                     read_line("当前已开启，是否关闭？(y/n): ")?
                         .eq_ignore_ascii_case("y")
                         .then_some("off")

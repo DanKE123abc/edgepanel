@@ -262,42 +262,17 @@ verify_checksum() {
 }
 
 configure_systemd_overrides() {
-    local proxyd=""
-    if [ -x /lib/systemd/systemd-socket-proxyd ]; then
-        proxyd="/lib/systemd/systemd-socket-proxyd"
-    elif [ -x /usr/lib/systemd/systemd-socket-proxyd ]; then
-        proxyd="/usr/lib/systemd/systemd-socket-proxyd"
-    fi
+    local bind_host="127.0.0.1"
+    [ "$ENABLE_LAN" -eq 1 ] && bind_host="0.0.0.0"
 
-    if [ "$PORT" != "$DEFAULT_PORT" ]; then
-        mkdir -p /etc/systemd/system/edgepanel.service.d
-        cat > /etc/systemd/system/edgepanel.service.d/port.conf <<EOF
+    mkdir -p /etc/systemd/system/edgepanel.service.d
+    rm -f /etc/systemd/system/edgepanel.service.d/port.conf
+    rm -rf /etc/systemd/system/edgepanel-lan.socket.d /etc/systemd/system/edgepanel-lan.service.d
+    cat > /etc/systemd/system/edgepanel.service.d/bind.conf <<EOF
 [Service]
-Environment=EDGEPANEL_BIND=127.0.0.1:${PORT}
+Environment=EDGEPANEL_BIND=${bind_host}:${PORT}
 EOF
-
-        mkdir -p /etc/systemd/system/edgepanel-lan.socket.d
-        cat > /etc/systemd/system/edgepanel-lan.socket.d/port.conf <<EOF
-[Socket]
-ListenStream=
-ListenStream=0.0.0.0:${PORT}
-EOF
-    else
-        rm -f /etc/systemd/system/edgepanel.service.d/port.conf
-        rm -f /etc/systemd/system/edgepanel-lan.socket.d/port.conf
-    fi
-
-    if [ "$PORT" != "$DEFAULT_PORT" ] || { [ -n "$proxyd" ] && [ "$proxyd" != "/lib/systemd/systemd-socket-proxyd" ]; }; then
-        local target_proxyd="${proxyd:-/lib/systemd/systemd-socket-proxyd}"
-        mkdir -p /etc/systemd/system/edgepanel-lan.service.d
-        cat > /etc/systemd/system/edgepanel-lan.service.d/port.conf <<EOF
-[Service]
-ExecStart=
-ExecStart=${target_proxyd} 127.0.0.1:${PORT}
-EOF
-    else
-        rm -f /etc/systemd/system/edgepanel-lan.service.d/port.conf
-    fi
+    chmod 644 /etc/systemd/system/edgepanel.service.d/bind.conf
 }
 
 configure_firewall() {
@@ -329,7 +304,7 @@ print_summary() {
         echo -e "${YELLOW}注意: 若使用云服务器，请在安全组中放行 TCP 端口 ${PORT}${NC}"
     else
         echo "提示: 当前仅监听 127.0.0.1:${PORT}，可通过 SSH 端口转发访问，"
-        echo "      或执行 systemctl enable --now edgepanel-lan.socket 开启局域网访问。"
+        echo "      或执行 edgepanel lan on 开启局域网/公网监听。"
     fi
     echo "管理菜单: edgepanel menu  （查看帮助: edgepanel help）"
     echo "查看信息: edgepanel info"

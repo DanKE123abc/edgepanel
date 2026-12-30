@@ -14,8 +14,7 @@
 
 ## 服务单元
 
-- `edgepanel.service` — 主服务（默认监听 `127.0.0.1:18888`，可通过 `EDGEPANEL_BIND` 修改）
-- `edgepanel-lan.socket` / `edgepanel-lan.service` — 可选局域网代理（默认监听 `0.0.0.0:18888`；如需绑定固定地址或网卡，用 systemd drop-in 覆盖 `ListenStream` / `BindToDevice`）
+- `edgepanel.service` — 主服务（默认监听 `127.0.0.1:18888`，启用 `--lan` 时通过 `/etc/systemd/system/edgepanel.service.d/bind.conf` 设置 `EDGEPANEL_BIND=0.0.0.0:18888` 直连监听，不再依赖 `systemd-socket-proxyd`）
 - `edgepanel-backup.timer` / `edgepanel-backup.service` — 每日自动备份 `panel.db` 与 `system.db` 到 `/var/lib/edgepanel-backup/`（使用系统 Python 3，保留最近 7 天）
 
 ## 安装、卸载与日常维护
@@ -27,7 +26,7 @@ bash deploy/uninstall.sh          # 卸载程序与服务（保留数据目录�
 bash deploy/uninstall.sh --purge  # 彻底删除程序、服务与全部数据
 edgepanel menu                    # 打开 CLI 交互式管理菜单
 edgepanel help                    # 查看全部 CLI 子命令
-systemctl status edgepanel edgepanel-lan.socket edgepanel-backup.timer
+systemctl status edgepanel edgepanel-backup.timer
 journalctl -u edgepanel -n 40
 ```
 
@@ -35,13 +34,13 @@ journalctl -u edgepanel -n 40
 
 安装脚本重启服务后会生成并打印 `/root/edgepanel-login`：外网/内网面板地址、初始用户名与密码。内容由 `/opt/edgepanel/data/initial-login` 的原始凭据生成；若之后在面板内修改过账号或密码，以面板设置为准。公网出口 IP 会依次尝试 `ifconfig.me`、`ipinfo.io`、`api.ipify.org`，也可通过 `EDGEPANEL_PUBLIC_HOST` 指定；全部失败时回退为本机内网 IP。
 
-关闭局域网入口：`systemctl disable --now edgepanel-lan.socket && systemctl stop edgepanel-lan.service`。
+关闭局域网入口：`edgepanel lan off`（或修改 `/etc/systemd/system/edgepanel.service.d/bind.conf` 为 `127.0.0.1:18888` 后重载重启）。
 
-如需只在一个地址或网卡上暴露局域网入口，例如 `192.168.1.10` / `eth0`：
+如需只在一个地址上暴露入口，例如 `192.168.1.10:18888`：
 
 ```sh
-mkdir -p /etc/systemd/system/edgepanel-lan.socket.d
-printf '[Socket]\nListenStream=\nListenStream=192.168.1.10:18888\nBindToDevice=eth0\n' \
-  > /etc/systemd/system/edgepanel-lan.socket.d/bind.conf
-systemctl daemon-reload && systemctl restart edgepanel-lan.socket
+mkdir -p /etc/systemd/system/edgepanel.service.d
+printf '[Service]\nEnvironment=EDGEPANEL_BIND=192.168.1.10:18888\n' \
+  > /etc/systemd/system/edgepanel.service.d/bind.conf
+systemctl daemon-reload && systemctl restart edgepanel.service
 ```

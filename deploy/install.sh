@@ -6,11 +6,32 @@ assets=$(cd "$(dirname "$0")" && pwd)
 mkdir -p /opt/edgepanel/{data,logs,wwwroot,wwwlogs,backup,recycle_bin,ui}
 chmod 700 /opt/edgepanel/data /opt/edgepanel/logs
 
-install -m644 "$assets"/edgepanel{.service,-lan.service,-lan.socket,-backup.service,-backup.timer} /etc/systemd/system/
+install -m644 "$assets"/edgepanel{.service,-backup.service,-backup.timer} /etc/systemd/system/
 mkdir -p /usr/local/lib/edgepanel
 install -m644 "$assets/backup.py" /usr/local/lib/edgepanel/backup.py
 if [ -x /opt/edgepanel/edgepanel ]; then
     ln -sf /opt/edgepanel/edgepanel /usr/local/bin/edgepanel
+fi
+
+# Clean up legacy socket-proxy units (0.0.0.0:port conflicts with 127.0.0.1:port on Linux)
+for legacy in edgepanel-lan.socket edgepanel-lan.service; do
+    systemctl disable --now "$legacy" 2>/dev/null || true
+    systemctl reset-failed "$legacy" 2>/dev/null || true
+    rm -f "/etc/systemd/system/${legacy}"
+    rm -rf "/etc/systemd/system/${legacy}.d"
+done
+
+panel_port="${EDGEPANEL_PORT:-18888}"
+bind_conf=/etc/systemd/system/edgepanel.service.d/bind.conf
+mkdir -p /etc/systemd/system/edgepanel.service.d
+rm -f /etc/systemd/system/edgepanel.service.d/port.conf
+
+if [ "${1:-}" = --lan ]; then
+    printf '[Service]\nEnvironment=EDGEPANEL_BIND=0.0.0.0:%s\n' "$panel_port" > "$bind_conf"
+    chmod 644 "$bind_conf"
+elif [ ! -f "$bind_conf" ]; then
+    printf '[Service]\nEnvironment=EDGEPANEL_BIND=127.0.0.1:%s\n' "$panel_port" > "$bind_conf"
+    chmod 644 "$bind_conf"
 fi
 
 systemctl daemon-reload
@@ -30,13 +51,6 @@ done
 # Move it into the data directory so the display file can be regenerated.
 if [ ! -f "$raw_login" ] && [ -r "$display_login" ] && ! grep -q '^username: ' "$display_login"; then
     install -m600 "$display_login" "$raw_login"
-fi
-
-if [ "${1:-}" = --lan ]; then
-    systemctl enable edgepanel-lan.socket
-    systemctl stop edgepanel-lan.service 2>/dev/null || true
-    systemctl reset-failed edgepanel-lan.service 2>/dev/null || true
-    systemctl restart edgepanel-lan.socket
 fi
 
 detect_public_host() {
