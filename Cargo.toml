@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/store",
+    "crates/sys",
+    "crates/fs",
+    "crates/server",
+]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+edgepanel-core = { path = "crates/core" }
+edgepanel-store = { path = "crates/store" }
+edgepanel-sys = { path = "crates/sys" }
+edgepanel-fs = { path = "crates/fs" }
+
+anyhow = "1"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+bcrypt = "0.17"
+chrono = { version = "0.4", features = ["serde"] }
+encoding_rs = "0.8"
+flate2 = "1"
+futures-util = "0.3"
+hex = "0.4"
+mime_guess = "2"
+portable-pty = "0.9"
+rand = "0.9"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tar = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "process", "sync", "time", "signal"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["fs", "compression-gzip", "compression-br", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

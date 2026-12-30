@@ -1,0 +1,181 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  ui:
+    name: Build UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install dependencies & build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload UI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: edgepanel-ui
+          path: ui/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: Test & Lint Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate shell scripts
+        run: bash -n install.sh deploy/install.sh deploy/uninstall.sh deploy/maintenance.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: [ui, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: amd64
+          - target: aarch64-unknown-linux-musl
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download UI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: edgepanel-ui
+          path: ui/dist
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: musl-${{ matrix.arch }}
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.0
+
+      - uses: taiki-e/install-action@cargo-zigbuild
+
+      - name: Build static musl binary
+        run: cargo zigbuild --release --target ${{ matrix.target }} -p edgepanel
+
+      - name: Package release tarball
+        id: pkg
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            PKG_VER=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+            SHORT_SHA=$(git rev-parse --short=7 HEAD)
+            VERSION="v${PKG_VER}-${SHORT_SHA}"
+          fi
+          STAGE="stage/edgepanel-${VERSION}-linux-${ARCH}"
+          mkdir -p "${STAGE}/ui" "${STAGE}/deploy" dist
+
+          cp "target/${TARGET}/release/edgepanel" "${STAGE}/edgepanel"
+          chmod 755 "${STAGE}/edgepanel"
+          cp -r ui/dist/. "${STAGE}/ui/"
+          cp -r deploy/. "${STAGE}/deploy/"
+          rm -f "${STAGE}/deploy/.gitattributes"
+          chmod 755 "${STAGE}/deploy/"*.sh
+
+          TARBALL="edgepanel-${VERSION}-linux-${ARCH}.tar.gz"
+          tar -C stage -czf "dist/${TARBALL}" "edgepanel-${VERSION}-linux-${ARCH}"
+          (cd dist && sha256sum "${TARBALL}" > "${TARBALL}.sha256")
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tarball=${TARBALL}" >> "${GITHUB_OUTPUT}"
+          ls -lh dist/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: edgepanel-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: edgepanel-linux-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Prepare checksums & scripts
+        run: |
+          set -euo pipefail
+          cd release-assets
+          cat *.sha256 | sort > SHA256SUMS.txt
+          rm -f *.sha256
+          cp ../install.sh ./install.sh
+          sha256sum install.sh >> SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            ## 一键安装
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/master/install.sh | bash -s -- --lan --version ${{ github.ref_name }}
+            ```
+
+            > 仅需本机 `127.0.0.1:18888` 访问（配合 SSH 隧道）时，去掉 `--lan` 参数即可。
