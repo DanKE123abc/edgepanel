@@ -132,7 +132,6 @@ jobs:
           chmod 755 "${STAGE}/edgepanel"
           cp -r ui/dist/. "${STAGE}/ui/"
           cp -r deploy/. "${STAGE}/deploy/"
-          rm -f "${STAGE}/deploy/.gitattributes"
           chmod 755 "${STAGE}/deploy/"*.sh
 
           TARBALL="edgepanel-${VERSION}-linux-${ARCH}.tar.gz"
