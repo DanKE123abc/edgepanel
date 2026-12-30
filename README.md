@@ -1,6 +1,6 @@
 # edgepanel
 
-面向 **x86_64 / ARM64 Linux** 服务器的轻量统一管理面板，同样适合低内存 ARM 设备。采用 **Rust（Axum + Tokio + rusqlite + portable-pty）单静态二进制** + **TypeScript + Monaco Editor + xterm.js 6.0（原生 WebSocket PTY）**，保留宝塔面板风格。不绑定特定硬件或设备型号，可在任何满足依赖的 Linux 机器上构建和部署。
+面向 Linux 服务器的轻量统一管理面板。采用 **Rust（Axum + Tokio + rusqlite + portable-pty）单静态二进制** + **TypeScript + Monaco Editor + xterm.js 6.0（原生 WebSocket PTY）**，保留宝塔面板风格。不绑定特定硬件或设备型号，可在任何满足依赖的 Linux 机器上构建和部署。
 
 ## 参考资源占用
 
