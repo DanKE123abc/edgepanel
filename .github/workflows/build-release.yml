@@ -187,7 +187,7 @@ jobs:
             ## 一键安装
 
             ```bash
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/master/install.sh | bash -s -- --lan --version ${{ github.ref_name }}
+            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/master/install.sh | sudo bash -s -- --lan --version ${{ github.ref_name }}
             ```
 
             > 仅需本机 `127.0.0.1:18888` 访问（配合 SSH 隧道）时，去掉 `--lan` 参数即可。
