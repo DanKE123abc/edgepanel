@@ -370,7 +370,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "edgepanel"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "edgepanel-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "bcrypt",
  "chrono",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "edgepanel-fs"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chrono",
  "edgepanel-core",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "edgepanel-store"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "edgepanel-core",
  "rusqlite",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "edgepanel-sys"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "edgepanel-core",
  "edgepanel-store",
