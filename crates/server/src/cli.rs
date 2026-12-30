@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::Command;
 
@@ -10,8 +10,13 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Handle CLI arguments. Returns `Ok(true)` if a CLI command ran (process should exit),
 /// or `Ok(false)` if the HTTP/WebSocket server should start.
 pub fn dispatch(args: &[String]) -> anyhow::Result<bool> {
-    let Some(cmd) = args.first().map(|s| s.as_str()) else {
-        return Ok(false);
+    let interactive_bare =
+        args.is_empty() && io::stdin().is_terminal() && io::stdout().is_terminal();
+
+    let cmd = match args.first().map(|s| s.as_str()) {
+        Some(c) => c,
+        None if interactive_bare => "menu",
+        None => return Ok(false),
     };
 
     match cmd {
@@ -22,22 +27,59 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<bool> {
         "help" | "-h" | "--help" => {
             print_help();
         }
-        "menu" => cmd_menu()?,
-        "status" => cmd_status()?,
-        "start" => run_systemctl(&["start", "edgepanel.service"])?,
-        "stop" => run_systemctl(&["stop", "edgepanel.service"])?,
+        "menu" => {
+            maybe_sudo(&["menu".to_string()])?;
+            cmd_menu()?;
+        }
+        "status" => {
+            maybe_sudo(args)?;
+            cmd_status()?;
+        }
+        "start" => {
+            maybe_sudo(args)?;
+            run_systemctl(&["start", "edgepanel.service"])?;
+        }
+        "stop" => {
+            maybe_sudo(args)?;
+            run_systemctl(&["stop", "edgepanel.service"])?;
+        }
         "restart" => {
+            maybe_sudo(args)?;
             run_systemctl(&["restart", "edgepanel.service"])?;
             println!("edgepanel 已重启");
         }
-        "logs" => cmd_logs(&args[1..])?,
-        "info" => cmd_info()?,
-        "username" => cmd_username(args.get(1).map(|s| s.as_str()))?,
-        "passwd" | "password" => cmd_passwd(args.get(1).map(|s| s.as_str()))?,
-        "entry" => cmd_entry(args.get(1).map(|s| s.as_str()))?,
-        "port" => cmd_port(args.get(1).map(|s| s.as_str()))?,
-        "lan" => cmd_lan(args.get(1).map(|s| s.as_str()))?,
-        "backup" => cmd_backup()?,
+        "logs" => {
+            maybe_sudo(args)?;
+            cmd_logs(&args[1..])?;
+        }
+        "info" => {
+            maybe_sudo(args)?;
+            cmd_info()?;
+        }
+        "username" => {
+            maybe_sudo(args)?;
+            cmd_username(args.get(1).map(|s| s.as_str()))?;
+        }
+        "passwd" | "password" => {
+            maybe_sudo(args)?;
+            cmd_passwd(args.get(1).map(|s| s.as_str()))?;
+        }
+        "entry" => {
+            maybe_sudo(args)?;
+            cmd_entry(args.get(1).map(|s| s.as_str()))?;
+        }
+        "port" => {
+            maybe_sudo(args)?;
+            cmd_port(args.get(1).map(|s| s.as_str()))?;
+        }
+        "lan" => {
+            maybe_sudo(args)?;
+            cmd_lan(args.get(1).map(|s| s.as_str()))?;
+        }
+        "backup" => {
+            maybe_sudo(args)?;
+            cmd_backup()?;
+        }
         other => {
             eprintln!("未知命令: {other}\n");
             print_help();
@@ -48,6 +90,32 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+#[cfg(unix)]
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .is_some_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "0")
+}
+
+#[cfg(unix)]
+fn maybe_sudo(args: &[String]) -> anyhow::Result<()> {
+    use std::os::unix::process::CommandExt;
+
+    if is_root() || std::env::var_os("EDGEPANEL_NO_SUDO").is_some() {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| Path::new("edgepanel").to_path_buf());
+    let err = Command::new("sudo").arg(exe).args(args).exec();
+    Err(anyhow::anyhow!("需要 root 权限，自动调用 sudo 失败: {err}"))
+}
+
+#[cfg(not(unix))]
+fn maybe_sudo(_args: &[String]) -> anyhow::Result<()> {
+    Ok(())
+}
+
 fn print_help() {
     println!(
         "\
@@ -56,7 +124,7 @@ edgepanel {VERSION} - 轻量 Linux 管理面板 CLI
 用法: edgepanel [命令] [参数]
 
 服务管理:
-  serve                       启动面板服务（无参数时默认执行）
+  serve                       启动面板服务（systemd / 非交互环境默认执行）
   status                      查看服务状态、端口与内存占用
   start | stop | restart      启动 / 停止 / 重启面板服务
   logs [-n 行数]              查看服务日志（默认 40 行）
@@ -71,9 +139,11 @@ edgepanel {VERSION} - 轻量 Linux 管理面板 CLI
   backup                      立即执行一次数据库备份
 
 其他:
-  menu                        打开交互式管理菜单
+  menu                        打开交互式管理菜单（终端直接运行 edgepanel 默认进入）
   version                     显示版本号
-  help                        显示此帮助信息"
+  help                        显示此帮助信息
+
+提示: 需要 root 权限的命令会自动调用 sudo（可通过 EDGEPANEL_NO_SUDO=1 关闭）。"
     );
 }
 

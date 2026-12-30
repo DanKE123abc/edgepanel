@@ -45,9 +45,10 @@ bash /opt/edgepanel/deploy/uninstall.sh --purge  # 彻底删除程序、配置�
 
 ## CLI 命令行工具
 
-安装后自动链接为 `/usr/local/bin/edgepanel`（与服务共用同一个静态二进制，不占用额外磁盘空间）：
+安装后自动链接为 `/usr/local/bin/edgepanel`（与服务共用同一个静态二进制，不占用额外磁盘空间）。终端直接运行 `edgepanel` 会自动进入交互式菜单，需要 root 权限的命令会自动调用 `sudo`：
 
 ```sh
+edgepanel                      # 在终端中默认进入交互式管理菜单
 edgepanel menu                 # 交互式管理菜单
 edgepanel info                 # 查看访问地址、管理员用户名与安全入口
 edgepanel status               # 查看服务状态、监听端口与 RSS 内存

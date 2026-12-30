@@ -18,7 +18,7 @@ Environment=EDGEPANEL_BACKUP_DIR=/opt/edgepanel/backup
 Environment=EDGEPANEL_RECYCLE_DIR=/opt/edgepanel/recycle_bin
 Environment=EDGEPANEL_STATIC_DIR=/opt/edgepanel/ui
 Environment=EDGEPANEL_BIND=127.0.0.1:18888
-ExecStart=/opt/edgepanel/edgepanel
+ExecStart=/opt/edgepanel/edgepanel serve
 RuntimeDirectory=edgepanel
 Restart=on-failure
 RestartSec=5
